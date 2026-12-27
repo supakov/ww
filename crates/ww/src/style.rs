@@ -604,7 +604,14 @@ pub fn at_least(ui: &egui::Ui, at: f32) -> f32 {
 
 /// The height of a row of a tree or a list: 28 points, more for a large text size.
 pub fn row_height(ui: &egui::Ui) -> f32 {
-    at_least(ui, 28.0).round()
+    let h = at_least(ui, 28.0).round();
+    if crate::layout::enabled(ui)
+        && (ui.ctx().content_rect().width() < 780.0 || ui.input(|i| i.has_touch_screen()))
+    {
+        h.max(crate::layout::TOUCH)
+    } else {
+        h
+    }
 }
 
 fn named(ui: &egui::Ui) -> bool {
@@ -662,6 +669,20 @@ fn caret(painter: &egui::Painter, center: egui::Pos2, color: Color32) {
     ));
 }
 
+/// Measure without constructing a second, interactive command.
+pub(crate) fn tool_width(ui: &egui::Ui, label: &str, compact: bool, split: bool) -> f32 {
+    if compact {
+        return at_least(ui, if split { 40.0 } else { 32.0 });
+    }
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font(ui, 11.0), palette(ui).text)
+        .size()
+        .x;
+    (text + at_least(ui, 20.0) + if split { at_least(ui, 12.0) } else { 0.0 })
+        .max(at_least(ui, 58.0))
+}
+
 /// A button of the command bar: the icon above the label, or the icon alone when `compact`;
 /// `split` adds the caret of a button with a menu.
 pub fn tool_button(
@@ -677,16 +698,7 @@ pub fn tool_button(
     let label_font = font(ui, 11.0);
     // The room of the button grows with the text size of the theme.
     let room = |at: f32| at_least(ui, at);
-    let width = if compact {
-        room(if split { 40.0 } else { 32.0 })
-    } else {
-        let text = ui
-            .painter()
-            .layout_no_wrap(label.to_owned(), label_font.clone(), p.text)
-            .size()
-            .x;
-        (text + room(20.0) + if split { room(12.0) } else { 0.0 }).max(room(58.0))
-    };
+    let width = tool_width(ui, label, compact, split);
     let height = if compact { room(28.0) } else { room(44.0) };
     let (icon_top, label_bottom, caret_right, shift) = (
         room(15.0),

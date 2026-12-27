@@ -8,8 +8,14 @@ use crate::style;
 
 impl<A: App> Window<A> {
     /// The command bar of the active tab; `compact` draws the icons alone.
-    pub(super) fn toolbar(&self, ui: &mut egui::Ui, acts: &mut Vec<A::Act>, compact: bool) {
-        for item in self.app.commands(&self.shell) {
+    pub(super) fn toolbar(
+        &self,
+        ui: &mut egui::Ui,
+        acts: &mut Vec<A::Act>,
+        compact: bool,
+        items: Vec<Item<A::Act>>,
+    ) {
+        for item in items {
             match item {
                 Item::Separator => {
                     ui.add_space(2.0);

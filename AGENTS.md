@@ -1,7 +1,7 @@
 # AGENTS.md: map of the repository of W#
 
 For agents and developers: where things are, the rules, the commands.
-Last update: 11.11.2026.
+Last update: 27.12.2026.
 
 Repository: https://github.com/supakov/ww (branch `main`). Commits are authored by
 `digidult <271767060+digidult@users.noreply.github.com>` (a local `git config` of the clone, never
@@ -22,6 +22,7 @@ demo program `ww-demo`, the native template `ww-hello`, the plugins of the stabl
 | Task | Start with |
 |---|---|
 | Write a program on W#, or change the shell of the window | `docs/ww.md`, then `crates/ww/src/shell/mod.rs` (the trait `App`) and `examples/ww-demo` |
+| Fit commands, navigation and settings on small screens | `docs/ww.md` section 4, `crates/ww/src/layout.rs`, `crates/ww/src/shell/responsive.rs` and the responsive tests of `examples/ww-demo` |
 | Change the native interface of the plugins | `docs/plugins.md`, `crates/wwrt/src/plugin.rs`, `inner.rs`, `menus.rs`, `mime.rs`, `blocks.rs`, `trust.rs` |
 | Change the parts of a host of plugins | `docs/plugins.md` (section 8), `crates/wwrt/src/host.rs` |
 | Change the stable interface | `docs/stable.md`, `stable/ww.h`, `crates/wwrt/src/stable.rs`, `stable/rust` |

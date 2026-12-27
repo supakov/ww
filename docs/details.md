@@ -5,6 +5,19 @@ files and of the system of its plugins.
 
 ## The window and W#
 
+- Responsive layout is opt-in through `App::RESPONSIVE`. Measure commands and
+  consume the same items once. Avoid rendering extra copies even for sizing.
+  The document uses a stable parent id across changes in the number of panels.
+  Otherwise egui can drop focus from an implicit text field id while its text
+  survives. Keep the search id stable across both headers. Keep picker and
+  command state out of settings and drafts. The 44 point touch floor and
+  the 16 point margin to reopen a split live in `layout.rs`.
+- The off-screen demo exercises a command from More, editing, rotation, focus,
+  search history and the tab picker at 320 points with the largest font. The MCP
+  option test checks field bounds and unchanged configuration. Test a consumer's
+  own dialogs, forms, menus and long translations separately. Device keyboards
+  and platform file dialogs need a real browser or native acceptance test.
+
 - Text sizes: a theme has a size of `style::SIZES` (10 to 36), offered as `style::SIZE_STEPS` (by one to
   20, then 22, 24, 26, 28, 32, 36). The chrome scales with it through `style::at_least` (never below the
   size of the layout): the buttons of the command bar, the icon buttons, the tabs (`shell/tabs.rs`), the

@@ -492,6 +492,7 @@ impl App for Demo {
     type Extra = Extra;
 
     const NAME: &'static str = "ww-demo";
+    const RESPONSIVE: bool = true;
     const NEW_HINT: &'static str = "New note (Ctrl+N)";
 
     fn languages() -> &'static [(&'static str, &'static str)] {

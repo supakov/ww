@@ -23,6 +23,7 @@ pub struct Window<A: App> {
     pub app: A,
     /// The first frame fitted the window to its monitor.
     placed: bool,
+    pub(super) sheet: Option<super::responsive::Sheet>,
 }
 
 /// The window fitted to the monitor it opened on: moved inside it, and shrunk when it is larger.
@@ -72,6 +73,7 @@ impl<A: App> Window<A> {
             shell,
             app,
             placed: false,
+            sheet: None,
         }
     }
 
@@ -285,6 +287,19 @@ impl<A: App> Window<A> {
         let count = self.shell.docs.len();
         let asking = self.shell.question.is_some();
         let about = self.shell.about_open;
+        if self.sheet.is_some() {
+            return acts;
+        }
+        if A::RESPONSIVE && (asking || about) {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                if asking {
+                    acts.push(ShellAct::Answer(false).into());
+                } else {
+                    self.shell.about_open = false;
+                }
+            }
+            return acts;
+        }
         let mut close_about = false;
         let mut focus_search = false;
         ctx.input_mut(|i| {
@@ -353,23 +368,25 @@ impl<A: App> Window<A> {
         let Some(ask) = &self.shell.question else {
             return;
         };
-        widgets::Modal::new(ask.title.as_str()).show(ctx, |ui| {
-            ui.label(ask.text.as_str());
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button(ask.yes.as_str()).clicked() {
-                    acts.push(ShellAct::Answer(true).into());
-                }
-                if let Some((label, _)) = &ask.alt
-                    && ui.button(label.as_str()).clicked()
-                {
-                    acts.push(ShellAct::AnswerAlt.into());
-                }
-                if ui.button(tr("Cancel")).clicked() {
-                    acts.push(ShellAct::Answer(false).into());
-                }
+        widgets::Modal::new(ask.title.as_str())
+            .responsive(A::RESPONSIVE)
+            .show(ctx, |ui| {
+                ui.label(ask.text.as_str());
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(ask.yes.as_str()).clicked() {
+                        acts.push(ShellAct::Answer(true).into());
+                    }
+                    if let Some((label, _)) = &ask.alt
+                        && ui.button(label.as_str()).clicked()
+                    {
+                        acts.push(ShellAct::AnswerAlt.into());
+                    }
+                    if ui.button(tr("Cancel")).clicked() {
+                        acts.push(ShellAct::Answer(false).into());
+                    }
+                });
             });
-        });
     }
 
     /// The window About: the name of the program and the lines it gives, over the tabs.
@@ -381,6 +398,7 @@ impl<A: App> Window<A> {
         let mut close = false;
         widgets::Modal::new(tr("About"))
             .id("about")
+            .responsive(A::RESPONSIVE)
             .show(ctx, |ui| {
                 ui.label(crate::style::strong(ui, A::name(), 18.0));
                 ui.add_space(6.0);
@@ -542,6 +560,7 @@ impl<A: App> eframe::App for Window<A> {
             self.placed = fit_window(ui.ctx(), was_maximized) || late;
         }
         self.shell.apply_visuals(ui.ctx());
+        crate::layout::enable(ui, A::RESPONSIVE);
         #[cfg(not(target_arch = "wasm32"))]
         self.shell.color_title_bar(ui, frame);
         #[cfg(target_arch = "wasm32")]
@@ -564,40 +583,66 @@ impl<A: App> eframe::App for Window<A> {
                 .map(|(name, bytes)| ShellAct::OpenBytes(name, bytes).into()),
         );
         let (tabs_frame, tool_frame, nav_frame, status_frame) = super::frames(ui);
-        egui::Panel::top("tabs")
-            .frame(tabs_frame)
-            .show_separator_line(false)
-            .show(ui, |ui| self.tabs_row(ui, &mut acts));
-        let compact = ui.available_width() < COMPACT_WIDTH;
-        if !compact && self.shell.has_tools() {
-            let search_here = !self.shell.has_nav() && self.shell.has_search();
-            let hint = self.shell.search_hint_now();
-            egui::Panel::top("toolbar")
-                .frame(tool_frame)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        self.toolbar(ui, &mut acts, false);
-                        if search_here {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    self.shell.search_field(ui, &mut acts, hint, 0.0);
-                                },
-                            );
-                        }
+        let mut items = if self.shell.has_tools() {
+            self.app.commands(&self.shell)
+        } else {
+            Vec::new()
+        };
+        let narrow = self.narrow(ui, &items);
+        if narrow {
+            egui::Panel::top("responsive-header")
+                .frame(tabs_frame)
+                .show(ui, |ui| self.compact_header(ui, &mut acts));
+            egui::Panel::bottom("responsive-status")
+                .frame(status_frame)
+                .show(ui, |ui| self.compact_status(ui));
+        } else {
+            egui::Panel::top("tabs")
+                .frame(tabs_frame)
+                .show_separator_line(false)
+                .show(ui, |ui| self.tabs_row(ui, &mut acts));
+            let compact = ui.available_width() < COMPACT_WIDTH;
+            if !compact && self.shell.has_tools() {
+                let search_here = !self.shell.has_nav() && self.shell.has_search();
+                let hint = self.shell.search_hint_now();
+                egui::Panel::top("toolbar")
+                    .frame(tool_frame)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            self.toolbar(ui, &mut acts, false, std::mem::take(&mut items));
+                            if search_here {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        self.shell.search_field(ui, &mut acts, hint, 0.0);
+                                    },
+                                );
+                            }
+                        });
                     });
+            }
+            if self.shell.has_nav() || (compact && self.shell.has_tools()) {
+                egui::Panel::top("nav").frame(nav_frame).show(ui, |ui| {
+                    self.nav_row(ui, &mut acts, compact, std::mem::take(&mut items))
                 });
+            }
+            self.messages_panel(ui, &mut acts);
+            egui::Panel::bottom("status")
+                .frame(status_frame)
+                .show(ui, |ui| self.status_bar(ui, &mut acts));
         }
-        if self.shell.has_nav() || (compact && self.shell.has_tools()) {
-            egui::Panel::top("nav")
-                .frame(nav_frame)
-                .show(ui, |ui| self.nav_row(ui, &mut acts, compact));
+        if A::RESPONSIVE {
+            // The number of panels above the document must not change its implicit widget ids.
+            ui.scope_builder(
+                egui::UiBuilder::new().id(egui::Id::new("document-body")),
+                |ui| {
+                    self.draw_active(ui, &mut acts);
+                },
+            );
+            self.show_sheet(ui.ctx(), &mut acts, items);
+        } else {
+            self.draw_active(ui, &mut acts);
         }
-        self.messages_panel(ui, &mut acts);
-        egui::Panel::bottom("status")
-            .frame(status_frame)
-            .show(ui, |ui| self.status_bar(ui, &mut acts));
-        self.draw_active(ui, &mut acts);
         self.jobs_view(ui.ctx(), &mut acts);
         self.ask_view(ui.ctx(), &mut acts);
         self.about_view(ui.ctx());

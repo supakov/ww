@@ -108,6 +108,13 @@ of plugins, a plugin of JSON Lines shows it as the list of its lines.
 
 ## 6. The tab (feature `ui`)
 
+When a program enables the responsive shell, a narrow or short window offers
+the server, journal and selected call as separate views. The picker changes
+only the view. It keeps the server, pending call and journal selection intact.
+The compact journal shows a summary. Select a row and choose Details of the call
+for its fields. Text options use the available value column, moving below the
+label if the two cannot fit. The desktop split and configuration file are unchanged.
+
 `wwmcp::ui::McpPanel` is the state of the tab (the configuration, the server, the HTTP transport,
 the journal selected, the call by hand) and `wwmcp::ui::draw` draws it: the settings above (the
 server: the file, the state, the port, the mode, the log, the transport of a start without the

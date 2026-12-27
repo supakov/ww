@@ -318,8 +318,13 @@ pub fn menu_entry_colored(
         None => egui::RichText::new(text),
     };
     let mut button = egui::Button::image_and_text(icon_place(ui), label);
-    if !keys.is_empty() {
+    if !keys.is_empty() && !in_sheet(ui) {
         button = button.shortcut_text(keys);
+    }
+    if in_sheet(ui) {
+        button = button
+            .wrap()
+            .min_size(egui::vec2(ui.available_width(), crate::layout::TOUCH));
     }
     let response = ui.add_enabled(enabled, button);
     paint_menu_icon(ui, &response, icon);
@@ -345,6 +350,14 @@ pub fn menu_item<T>(
     }
 }
 
+fn in_sheet(ui: &egui::Ui) -> bool {
+    crate::layout::enabled(ui)
+        && ui
+            .stack()
+            .iter()
+            .any(|s| s.kind() == Some(egui::UiKind::Modal))
+}
+
 /// A menu inside a menu, with an icon before its title like the items beside it.
 pub fn sub_menu<R>(
     ui: &mut egui::Ui,
@@ -352,6 +365,11 @@ pub fn sub_menu<R>(
     text: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
+    if in_sheet(ui) {
+        return egui::CollapsingHeader::new(text)
+            .show(ui, add_contents)
+            .body_returned;
+    }
     let place = icon_place(ui);
     let inner = ui.menu_image_text_button(place, text, add_contents);
     paint_menu_icon(ui, &inner.response, icon);

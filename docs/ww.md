@@ -85,6 +85,30 @@ Ctrl+Shift+PgUp and PgDn; the program adds its own in `shortcuts`.
 
 ## 4. What the program draws
 
+### Opting into responsive layout
+
+Set `const RESPONSIVE: bool = true;` in the implementation of `ww::App` to use the
+layout demonstrated by ww-demo. The default is false. The native minimum stays
+900 by 560. The program supplies the same commands, menus and actions at every size.
+Include `More` in each UI dictionary.
+
+The window measures translated command labels with the fonts and padding it uses to
+draw them. It checks the available height, the width of the navigation row and whether
+the device has reported touch. When space is tight, tap the active title for tabs,
+New, Move and Close. Use More for commands, the path, history navigation, the
+bookmark and full status. The application menu remains separate. With search open,
+More also offers All tabs. Tap the message at the bottom to inspect or dismiss issues.
+These surfaces scroll vertically, including at large font sizes.
+
+Use `ww::layout::field` to budget an editor from its parent after measuring its
+neighbours. A short field can supply a preferred maximum. Use `ww::layout::split`
+to check a list and detail against the current width. Keep the user's preferred
+divider separately so that expanding the view can restore it. Views own their
+selection and pane state. For a scrollable confirmation use
+`ww::widgets::Modal::responsive(true)`. The application still handles its own answers.
+
+### Desktop layout
+
 - The command bar is data: `commands` gives `Vec<Item<Act>>` made with `cmd`, `cmd_if`, `when`,
   `keyed` and `menu` of `ww::commands`; a menu button names its number, and `menu_popup` draws
   that menu. Below 1100 px the bar moves into the navigation row as icons.
