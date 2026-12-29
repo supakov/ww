@@ -13,6 +13,7 @@ pub struct Modal {
     title: String,
     id: Option<egui::Id>,
     width: Option<f32>,
+    responsive: bool,
 }
 
 impl Modal {
@@ -21,6 +22,7 @@ impl Modal {
             title: title.into(),
             id: None,
             width: None,
+            responsive: false,
         }
     }
 
@@ -36,7 +38,23 @@ impl Modal {
         self
     }
 
+    /// Use a scrollable, modal surface on a constrained viewport.
+    pub fn responsive(mut self, enabled: bool) -> Self {
+        self.responsive = enabled;
+        self
+    }
+
     pub fn show<R>(self, ctx: &egui::Context, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+        if self.responsive {
+            let id = self.id.unwrap_or_else(|| egui::Id::new(&self.title));
+            return Some(
+                crate::layout::dialog(ctx, id, self.width.unwrap_or(420.), |ui| {
+                    ui.heading(self.title);
+                    add(ui)
+                })
+                .inner,
+            );
+        }
         let mut window = egui::Window::new(self.title)
             .collapsible(false)
             .resizable(self.width.is_some())

@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, channel};
 use serde_json::{Map, Value, json};
 use ww::eframe::egui;
 use ww::i18n::{tr, tr_any, trf};
-use ww::{Search, list, matches_words, style, tree};
+use ww::{Search, layout, list, matches_words, style, tree};
 
 use crate::config::{Config, EXTENSION, Transport};
 use crate::http::HttpServer;
@@ -392,6 +392,43 @@ pub fn draw(
     panel.poll();
     panel.sync();
     let p = style::palette(ui);
+    if layout::enabled(ui)
+        && (ui.available_width() < style::at_least(ui, 980.)
+            || ui.available_height() < style::at_least(ui, 420.))
+    {
+        // Navigation here is transient. Do not change the user's desktop split or server settings.
+        let id = ui.make_persistent_id("mcp-page");
+        let mut page = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or_default();
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.card))
+            .show(ui, |ui| {
+                ui.spacing_mut().interact_size.y = layout::TOUCH;
+                let pages = [tr("MCP server"), tr("Journal"), tr("Details of the call")];
+                egui::ComboBox::from_id_salt("mcp-views")
+                    .width(ui.available_width())
+                    .truncate()
+                    .selected_text(pages[page])
+                    .show_ui(ui, |ui| {
+                        for (i, title) in pages.iter().enumerate() {
+                            ui.selectable_value(&mut page, i, *title);
+                        }
+                    });
+                match page {
+                    0 => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("mcp-settings-body")
+                            .auto_shrink(false)
+                            .show(ui, |ui| settings_view(ui, panel, acts, extra));
+                    }
+                    1 => draw_journal(ui, panel, search, false),
+                    _ => detail_view(ui, panel, places),
+                }
+            });
+        ui.data_mut(|d| d.insert_temp(id, page));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(1));
+        return;
+    }
     let max = (ui.available_height() - 120.0).max(160.0);
     egui::Panel::top("mcp-settings")
         .resizable(true)
@@ -445,11 +482,17 @@ fn server_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) 
     style::section_title(ui, tr("Server"));
     ui.add_space(4.0);
     let running = panel.running();
-    egui::Grid::new("mcp-grid")
-        .num_columns(2)
+    let stack = layout::enabled(ui) && ui.available_width() < style::at_least(ui, 640.);
+    egui::Grid::new(("mcp-grid", stack))
+        .num_columns(if stack { 1 } else { 2 })
+        .max_col_width(if stack {
+            ui.available_width()
+        } else {
+            f32::INFINITY
+        })
         .spacing([16.0, 8.0])
         .show(ui, |ui| {
-            ui.label(tr("Configuration"));
+            layout::grid_label(ui, tr("Configuration"), stack);
             ui.horizontal_wrapped(|ui| {
                 ui.monospace(panel.path.display().to_string());
                 if ui
@@ -464,7 +507,7 @@ fn server_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) 
             });
             ui.end_row();
 
-            ui.label(tr("State"));
+            layout::grid_label(ui, tr("State"), stack);
             match &panel.http {
                 Some(http) => {
                     let client = panel.server.client();
@@ -484,14 +527,14 @@ fn server_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) 
             }
             ui.end_row();
 
-            ui.label(tr("Port"));
+            layout::grid_label(ui, tr("Port"), stack);
             ui.add_enabled(
                 !running,
                 egui::DragValue::new(&mut panel.config.port).range(1024..=65535),
             );
             ui.end_row();
 
-            ui.label(tr("Mode"));
+            layout::grid_label(ui, tr("Mode"), stack);
             ui.horizontal_wrapped(|ui| {
                 let mode = &mut panel.config.mode;
                 ui.radio_value(mode, Mode::Read, tr("read: nothing changes"));
@@ -504,14 +547,14 @@ fn server_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) 
             });
             ui.end_row();
 
-            ui.label(tr("Log"));
+            layout::grid_label(ui, tr("Log"), stack);
             ui.checkbox(
                 &mut panel.config.detailed_log,
                 tr("Detailed: every request and answer whole, without passwords, keys and tokens"),
             );
             ui.end_row();
 
-            ui.label(tr("Without the window"));
+            layout::grid_label(ui, tr("Without the window"), stack);
             ui.horizontal_wrapped(|ui| {
                 ui.radio_value(&mut panel.config.transport, Transport::Http, "HTTP");
                 ui.radio_value(&mut panel.config.transport, Transport::Stdio, "stdio");
@@ -522,7 +565,7 @@ fn server_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) 
             });
             ui.end_row();
 
-            ui.label(tr("Token"));
+            layout::grid_label(ui, tr("Token"), stack);
             ui.horizontal_wrapped(|ui| {
                 ui.monospace(masked(&panel.config.token));
                 if ui.button(tr("Copy the client configuration")).clicked() {
@@ -600,7 +643,7 @@ fn sources_card(ui: &mut egui::Ui, panel: &mut McpPanel) {
         }
         let on_count = tools.iter().filter(|t| panel.config.is_on(&id, t)).count();
         ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut on = !panel.config.source(&id).off;
             if ui.checkbox(&mut on, "").changed() {
                 panel.config.source_mut(&id).off = !on;
@@ -629,12 +672,39 @@ fn options_grid(ui: &mut egui::Ui, panel: &mut McpPanel, id: &str, options: &[Ch
     if options.is_empty() {
         return;
     }
-    egui::Grid::new(("mcp-options", id))
-        .num_columns(2)
+    let responsive = layout::enabled(ui);
+    let labels = options
+        .iter()
+        .map(|o| {
+            ui.painter()
+                .layout_no_wrap(
+                    tr_any(&o.title),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    ui.visuals().text_color(),
+                )
+                .size()
+                .x
+                .ceil()
+        })
+        .fold(0., f32::max);
+    let (stack, width) = layout::field(
+        ui.available_width(),
+        labels + 16.,
+        style::at_least(ui, 180.),
+        None,
+    );
+    let stack = responsive && stack;
+    egui::Grid::new(("mcp-options", id, stack))
+        .num_columns(if stack { 1 } else { 2 })
+        .max_col_width(if responsive {
+            ui.available_width()
+        } else {
+            f32::INFINITY
+        })
         .spacing([16.0, 6.0])
         .show(ui, |ui| {
             for choice in options {
-                ui.label(tr_any(&choice.title));
+                layout::grid_label(ui, &tr_any(&choice.title), stack);
                 let current = panel
                     .config
                     .source(id)
@@ -644,8 +714,15 @@ fn options_grid(ui: &mut egui::Ui, panel: &mut McpPanel, id: &str, options: &[Ch
                     .unwrap_or_else(|| choice.default.clone());
                 ui.vertical(|ui| {
                     let mut value = current.clone();
+                    if responsive {
+                        ui.set_width(width);
+                    }
                     if choice.is_text() {
-                        ui.add(egui::TextEdit::singleline(&mut value).desired_width(260.0));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut value)
+                                .id(egui::Id::new(("mcp-option-text", id, &choice.key)))
+                                .desired_width(if responsive { width } else { 260.0 }),
+                        );
                     } else {
                         egui::ComboBox::from_id_salt(("mcp-option", id, &choice.key))
                             .selected_text(tr_any(&choice.label(&current)))
@@ -803,6 +880,12 @@ fn trial_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) {
 
 /// The journal of the server, the newest call first, as the search of the tab filters it.
 pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
+    draw_journal(ui, panel, search, true);
+}
+
+// A narrow journal can be beside a details pane. A wide journal can be on a separate page.
+fn draw_journal(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search, split: bool) {
+    let compact = layout::enabled(ui) && ui.available_width() < style::at_least(ui, 850.);
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(18, 8))
         .show(ui, |ui| {
@@ -813,14 +896,14 @@ pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
                 } else {
                     tr("Show the details")
                 };
-                if ui.small_button(label).clicked() {
+                if split && ui.small_button(label).clicked() {
                     panel.detail_open = !panel.detail_open;
                 }
             });
         });
     let words = search.words();
     let entries = panel.server.journal();
-    let rows: Vec<list::Row<usize>> = entries
+    let mut rows: Vec<list::Row<usize>> = entries
         .iter()
         .enumerate()
         .rev()
@@ -857,6 +940,18 @@ pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
         list::Column::new(tr("Arguments"), 320.0),
         list::Column::new(tr("Result"), 120.0),
     ];
+    let summary = [list::Column::new(tr("Call"), ui.available_width())];
+    if compact {
+        for row in &mut rows {
+            let e = &entries[row.key];
+            row.cells = vec![list::Cell::new(format!(
+                "{}  {}  {}",
+                e.result.name(),
+                e.method,
+                e.client
+            ))];
+        }
+    }
     let selected = panel
         .journal_sel
         .and_then(|s| rows.iter().position(|r| r.key == s));
@@ -869,9 +964,9 @@ pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
     };
     let out = list::show(
         ui,
-        egui::Id::new("mcp-journal"),
+        egui::Id::new(("mcp-journal", compact)),
         tr("Journal"),
-        &columns,
+        if compact { &summary } else { &columns },
         &rows,
         selected,
         scroll,
@@ -908,8 +1003,14 @@ pub fn detail_view(
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            egui::Grid::new("mcp-detail")
-                .num_columns(2)
+            let stack = layout::enabled(ui) && ui.available_width() < style::at_least(ui, 460.);
+            egui::Grid::new(("mcp-detail", stack))
+                .num_columns(if stack { 1 } else { 2 })
+                .max_col_width(if stack {
+                    ui.available_width()
+                } else {
+                    f32::INFINITY
+                })
                 .spacing([12.0, 4.0])
                 .show(ui, |ui| {
                     let rows = [
@@ -921,6 +1022,9 @@ pub fn detail_view(
                     ];
                     for (name, value) in rows {
                         ui.weak(name);
+                        if stack {
+                            ui.end_row();
+                        }
                         ui.label(value);
                         ui.end_row();
                     }
@@ -947,6 +1051,41 @@ pub fn detail_view(
 mod tests {
     use super::*;
     use crate::Info;
+
+    #[test]
+    fn responsive_option_tracks_the_card_without_changing_the_configuration() {
+        let ctx = egui::Context::default();
+        let server = Arc::new(Server::new(Info::default(), Config::default()));
+        let mut panel = McpPanel::new(PathBuf::new(), "demo", server);
+        let choices = [Choice::text(
+            "alias",
+            "A long translated label for a synthetic option",
+        )];
+        let before = panel.config.clone();
+        for width in [1440., 320., 900., 390.] {
+            let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 560.));
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(viewport),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    layout::enable(ui, true);
+                    options_grid(ui, &mut panel, "test", &choices);
+                });
+                output.textures_delta.clear();
+            }
+            let rect = ctx
+                .read_response(egui::Id::new(("mcp-option-text", "test", "alias")))
+                .unwrap()
+                .rect;
+            assert!(
+                viewport.contains_rect(rect) && rect.right() > width - 2.,
+                "{width} {rect:?}"
+            );
+            assert!(panel.config == before);
+        }
+    }
 
     #[test]
     fn configurations_for_clients_are_json() {

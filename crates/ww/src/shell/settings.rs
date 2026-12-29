@@ -30,60 +30,82 @@ impl<A: App> Window<A> {
         let mut titles = vec![tr("General")];
         titles.extend(self.app.settings_sections());
         section = section.min(titles.len() - 1);
-        style::header(ui, |ui| {
-            ui.label(style::strong(ui, tr("Settings"), 18.0));
-        });
-        ui.horizontal_top(|ui| {
-            egui::Frame::new()
-                .inner_margin(Margin {
-                    left: 8,
-                    right: 0,
-                    top: 10,
-                    bottom: 0,
-                })
-                .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        // The list of the sections grows with the text size of the theme.
-                        let width = style::at_least(ui, 200.0);
-                        ui.set_width(width);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        for (i, title) in titles.iter().enumerate() {
-                            let selected = section == i;
-                            let (rect, response) = ui.allocate_exact_size(
-                                egui::vec2(width, style::row_height(ui)),
-                                egui::Sense::click(),
-                            );
-                            if selected {
-                                ui.painter()
-                                    .rect_filled(rect, egui::CornerRadius::same(6), p.sel);
-                            } else if response.hovered() {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    egui::CornerRadius::same(6),
-                                    p.hover,
-                                );
-                            }
-                            ui.painter().text(
-                                egui::pos2(rect.left() + 12.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                *title,
-                                style::font(ui, 13.0),
-                                if selected { p.sel_text } else { p.text },
-                            );
-                            response.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::WidgetType::SelectableLabel,
-                                    true,
-                                    selected,
-                                    *title,
-                                )
-                            });
-                            if response.clicked() {
-                                section = i;
-                            }
-                        }
-                    });
+        let narrow = A::RESPONSIVE
+            && (ui.available_width() < style::at_least(ui, 720.)
+                || ui.input(|i| i.has_touch_screen()));
+        if narrow {
+            ui.spacing_mut().interact_size.y = crate::layout::TOUCH;
+            egui::ComboBox::from_id_salt("settings-section")
+                .width(ui.available_width())
+                .height((ui.available_height() * 0.65).max(44.))
+                .truncate()
+                .selected_text(titles[section])
+                .show_ui(ui, |ui| {
+                    for (i, title) in titles.iter().enumerate() {
+                        ui.selectable_value(&mut section, i, *title);
+                    }
                 });
+        } else {
+            style::header(ui, |ui| {
+                ui.label(style::strong(ui, tr("Settings"), 18.0));
+            });
+        }
+        ui.horizontal_top(|ui| {
+            if !narrow {
+                egui::Frame::new()
+                    .inner_margin(Margin {
+                        left: 8,
+                        right: 0,
+                        top: 10,
+                        bottom: 0,
+                    })
+                    .show(ui, |ui| {
+                        ui.vertical(|ui| {
+                            // The list of the sections grows with the text size of the theme.
+                            let width = style::at_least(ui, 200.0);
+                            ui.set_width(width);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for (i, title) in titles.iter().enumerate() {
+                                let selected = section == i;
+                                let (rect, response) = ui.allocate_exact_size(
+                                    egui::vec2(width, style::row_height(ui)),
+                                    egui::Sense::click(),
+                                );
+                                if selected {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        egui::CornerRadius::same(6),
+                                        p.sel,
+                                    );
+                                } else if response.hovered() {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        egui::CornerRadius::same(6),
+                                        p.hover,
+                                    );
+                                }
+                                ui.painter().text(
+                                    egui::pos2(rect.left() + 12.0, rect.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    *title,
+                                    style::font(ui, 13.0),
+                                    if selected { p.sel_text } else { p.text },
+                                );
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::selected(
+                                        egui::WidgetType::SelectableLabel,
+                                        true,
+                                        selected,
+                                        *title,
+                                    )
+                                });
+                                if response.clicked() {
+                                    section = i;
+                                }
+                            }
+                        });
+                    });
+            }
             ui.vertical(|ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("settings-page")
@@ -157,7 +179,7 @@ impl<A: App> Window<A> {
             PageWidth::Characters(n) => n,
             _ => 100,
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Width of pages"));
             let shown = match width {
                 PageWidth::View => tr("The width of the view"),
@@ -188,7 +210,7 @@ impl<A: App> Window<A> {
     fn renderer_choice(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.shell.settings;
         let current = Renderer::parse(&settings.renderer);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Renderer"));
             egui::ComboBox::from_id_salt("renderer")
                 .selected_text(current.map_or(tr("Automatic"), Renderer::title))
@@ -211,7 +233,7 @@ impl<A: App> Window<A> {
 
     fn language_and_theme(&mut self, ui: &mut egui::Ui, acts: &mut Vec<A::Act>) {
         let shell = &mut self.shell;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Language"));
             let langs = i18n::languages(&dir("lang"));
             let current = if shell.settings.language.is_empty() {
@@ -236,7 +258,7 @@ impl<A: App> Window<A> {
                 });
         });
         let shown = shell.shown_theme_id(ui.visuals().dark_mode);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("Theme"));
             let follows = shell.settings.custom_theme.is_empty()
                 && shell.settings.theme == ThemeChoice::System;

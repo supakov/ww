@@ -8,6 +8,7 @@ mod bar;
 mod jobs;
 mod nav;
 mod page;
+mod responsive;
 mod settings;
 mod status;
 mod tabs;
@@ -247,6 +248,8 @@ pub trait App: Sized + 'static {
 
     /// The name of the program: the title of the window, the name of its log.
     const NAME: &'static str;
+    /// Opt in to measured command fitting and narrow screen controls.
+    const RESPONSIVE: bool = false;
     /// The version of the program with its commit, for the first line of the log.
     const BUILD: &'static str = env!("CARGO_PKG_VERSION");
 

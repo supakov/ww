@@ -14,14 +14,22 @@ impl<A: App> Window<A> {
     /// The navigation row of the active tab: the history, the breadcrumb (shortened to the first
     /// and the last parts with a menu of the others when the row is narrow), the star, and at the
     /// right end the search and, in a narrow window, the command bar as icons.
-    pub(super) fn nav_row(&mut self, ui: &mut egui::Ui, acts: &mut Vec<A::Act>, compact: bool) {
+    pub(super) fn nav_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        acts: &mut Vec<A::Act>,
+        compact: bool,
+        items: Vec<crate::Item<A::Act>>,
+    ) {
         let p = style::palette(ui);
         let nav = self.app.nav(&self.shell);
         let hint = self.shell.search_hint_now();
         let search_open = self.shell.active_search().is_some_and(|s| s.open);
         let tools = compact && self.shell.has_tools();
         let tools_id = egui::Id::new("nav-tools-width");
-        let tools_w = if tools {
+        let tools_w = if tools && A::RESPONSIVE {
+            super::responsive::tools_width(ui, &items, true)
+        } else if tools {
             ui.data(|d| d.get_temp::<f32>(tools_id))
                 .unwrap_or(TOOLS_WIDTH)
         } else {
@@ -132,9 +140,9 @@ impl<A: App> Window<A> {
                             .max_rect(rect)
                             .layout(Layout::left_to_right(Align::Center)),
                     );
-                    self.toolbar(&mut child, acts, true);
+                    self.toolbar(&mut child, acts, true, items);
                     let used = child.min_rect().width().ceil();
-                    if (used - tools_w).abs() > 0.5 {
+                    if !A::RESPONSIVE && (used - tools_w).abs() > 0.5 {
                         ui.data_mut(|d| d.insert_temp(tools_id, used));
                         ui.ctx().request_repaint();
                     }
@@ -168,8 +176,6 @@ impl<A: App> Shell<A> {
             }
             return;
         }
-        let had_text = !search.text.trim().is_empty();
-        let mut remember = None;
         if !history.is_empty() {
             let more = style::icon_button(ui, icons::UNFOLDED, tr("Recent searches"), true, None);
             egui::Popup::menu(&more).show(|ui| {
@@ -180,11 +186,39 @@ impl<A: App> Shell<A> {
                 }
             });
         }
+        let width = if A::RESPONSIVE {
+            (ui.available_width()
+                - style::at_least(ui, 30.)
+                - ui.spacing().item_spacing.x
+                - reserve)
+                .max(1.)
+        } else {
+            (ui.available_width() - 40.0 - reserve).clamp(160.0, 560.0)
+        };
+        self.edit_search(ui, acts, hint, width, false);
+    }
+
+    pub(super) fn edit_search(
+        &mut self,
+        ui: &mut egui::Ui,
+        acts: &mut Vec<A::Act>,
+        hint: &'static str,
+        width: f32,
+        narrow: bool,
+    ) {
         let id = egui::Id::new("search-field");
-        let width = (ui.available_width() - 40.0 - reserve).clamp(160.0, 560.0);
+        let Some(search) = self.active_search() else {
+            return;
+        };
+        let had_text = !search.text.trim().is_empty();
+        let mut remember = None;
         let response = ui.add(
             egui::TextEdit::singleline(&mut search.text)
                 .id(id)
+                .min_size(egui::vec2(
+                    0.,
+                    if narrow { crate::layout::TOUCH } else { 0. },
+                ))
                 .hint_text(tr(hint))
                 .margin(Margin::symmetric(8, 4))
                 .desired_width(width),
@@ -193,9 +227,11 @@ impl<A: App> Shell<A> {
             ui.memory_mut(|m| m.request_focus(id));
             search.focus = false;
         }
-        let close = style::icon_button(ui, icons::CLOSE, tr("Clear and close (Esc)"), true, None);
+        let close = !narrow
+            && style::icon_button(ui, icons::CLOSE, tr("Clear and close (Esc)"), true, None)
+                .clicked();
         let escaped = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if close.clicked() || escaped {
+        if close || escaped {
             search.text.clear();
             search.open = false;
         } else if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {

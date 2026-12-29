@@ -326,3 +326,134 @@ fn settings_that_did_not_read_load_no_dll() {
     assert_eq!((unread.loaded.len(), unread.failed.len()), (2, 0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn responsive_commands_search_and_tabs_survive_rotation() {
+    use wwrt::egui_kittest::kittest::Queryable;
+    let mut w = window();
+    w.apply(vec![Act::Shell(ShellAct::New)]);
+    let tab = w.shell.active;
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(320., 568.))
+        .build_eframe(|_| w);
+    h.run_steps(3);
+    let more = h.get_by_label("More");
+    assert!(more.rect().width() >= 44. && more.rect().height() >= 44.);
+    more.click();
+    h.run_steps(4);
+    let greet = h.get_by_label("Greet");
+    assert!(h.ctx.content_rect().contains_rect(greet.rect()));
+    greet.click();
+    h.run_steps(3);
+    assert!(h.state().shell.active_doc().unwrap().dirty());
+    assert_eq!(h.state().shell.active, tab);
+    assert!(h.query_by_label("Greet").is_none());
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F);
+    h.run_steps(3);
+    h.event(egui::Event::Text("abc".into()));
+    h.run_steps(2);
+    for (width, height) in [
+        (320., 568.),
+        (568., 320.),
+        (768., 1024.),
+        (900., 560.),
+        (1100., 700.),
+        (1440., 900.),
+        (390., 844.),
+    ] {
+        h.set_size(egui::vec2(width, height));
+        h.run_steps(3);
+        let input = h
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .find(|n| n.is_focused())
+            .expect("focused search");
+        assert!(
+            h.ctx.content_rect().contains_rect(input.rect()),
+            "{width} {:?}",
+            input.rect()
+        );
+        assert_eq!(h.state_mut().shell.active_search().unwrap().text, "abc");
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    h.get_by_label("All tabs").click();
+    h.run_steps(4);
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert_eq!(h.state().shell.active, tab);
+    assert!(h.state().shell.active_doc().unwrap().dirty());
+}
+
+#[test]
+fn responsive_search_history_and_tab_picker_fit_at_maximum_font() {
+    use wwrt::egui_kittest::kittest::Queryable;
+    let mut w = window();
+    w.apply(vec![Act::Shell(ShellAct::New)]);
+    w.shell.search_history.push("Earlier".into());
+    let theme = w.shell.themes.iter_mut().find(|t| t.id == "dark").unwrap();
+    theme.font_size = 36.;
+    w.shell.use_theme("dark".into());
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(320., 568.))
+        .build_eframe(|_| w);
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::F);
+    h.run_steps(4);
+    let mut controls = Vec::new();
+    for label in ["Menu", "More", "Recent searches", "Clear and close (Esc)"] {
+        let rect = h.get_by_label(label).rect();
+        assert!(h.ctx.content_rect().contains_rect(rect), "{label} {rect:?}");
+        assert!(rect.width() >= 44. && rect.height() >= 44.);
+        controls.push(rect);
+    }
+    let field = h.get_by_role(egui::accesskit::Role::TextInput).rect();
+    assert!(
+        field.width() >= 44. && h.ctx.content_rect().contains_rect(field),
+        "{field:?}"
+    );
+    assert!(controls.iter().all(|r| !r.intersects(field)));
+    h.get_by_label("Recent searches").click();
+    h.run_steps(4);
+    h.get_by_label("Earlier").click();
+    h.run_steps(4);
+    assert_eq!(h.state_mut().shell.active_search().unwrap().text, "Earlier");
+    h.get_by_label("More").click();
+    h.run_steps(4);
+    h.get_by_label("All tabs").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("New note (Ctrl+N)").is_some());
+    assert_eq!(h.state_mut().shell.active_search().unwrap().text, "Earlier");
+}
+
+#[test]
+fn responsive_mcp_journal_only_toggles_a_desktop_pane() {
+    use wwrt::egui_kittest::kittest::Queryable;
+
+    let mut w = window();
+    w.apply(vec![Act::Host(HostAct::OpenMcp)]);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(900., 800.))
+        .build_eframe(|_| w);
+    h.run_steps(5);
+
+    // The top picker replaces the split. The journal itself still fits full columns.
+    h.query_all_by_role(egui::accesskit::Role::ComboBox)
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .expect("MCP view picker")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("Journal").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Hide the details").is_none());
+    assert!(h.query_by_label("Show the details").is_none());
+
+    // At 1000 points the split returns, but the journal has room only for summaries.
+    h.set_size(egui::vec2(1000., 800.));
+    h.run_steps(5);
+    assert!(h.state().app.mcp().unwrap().panel.detail_open);
+    h.get_by_label("Hide the details").click();
+    h.run_steps(4);
+    assert!(!h.state().app.mcp().unwrap().panel.detail_open);
+    h.get_by_label("Show the details").click();
+    h.run_steps(4);
+    assert!(h.state().app.mcp().unwrap().panel.detail_open);
+}

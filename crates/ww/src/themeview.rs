@@ -157,11 +157,13 @@ pub fn fonts_grid(
     families: &(Vec<&'static str>, Vec<&'static str>),
 ) -> bool {
     let mut changed = false;
-    egui::Grid::new(id)
-        .num_columns(2)
+    let stack = crate::layout::enabled(ui) && ui.available_width() < style::at_least(ui, 480.);
+    egui::Grid::new((id, stack))
+        .num_columns(if stack { 1 } else { 2 })
+        .max_col_width(ui.available_width())
         .spacing([14.0, 8.0])
         .show(ui, |ui| {
-            ui.label(tr("Font"));
+            crate::layout::grid_label(ui, tr("Font"), stack);
             changed |= family_combo(
                 ui,
                 &format!("{id}-font"),
@@ -170,10 +172,10 @@ pub fn fonts_grid(
                 style::FAMILIES[0].0,
             );
             ui.end_row();
-            ui.label(tr("Size"));
+            crate::layout::grid_label(ui, tr("Size"), stack);
             changed |= size_combo(ui, &format!("{id}-size"), &mut theme.font_size);
             ui.end_row();
-            ui.label(tr("Font of code and values"));
+            crate::layout::grid_label(ui, tr("Font of code and values"), stack);
             changed |= family_combo(
                 ui,
                 &format!("{id}-mono"),
@@ -182,7 +184,7 @@ pub fn fonts_grid(
                 style::MONO_FAMILIES[0].0,
             );
             ui.end_row();
-            ui.label(tr("Font of icons"));
+            crate::layout::grid_label(ui, tr("Font of icons"), stack);
             changed |= family_combo(
                 ui,
                 &format!("{id}-icons"),
