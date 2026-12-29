@@ -423,3 +423,37 @@ fn responsive_search_history_and_tab_picker_fit_at_maximum_font() {
     assert!(h.query_by_label("New note (Ctrl+N)").is_some());
     assert_eq!(h.state_mut().shell.active_search().unwrap().text, "Earlier");
 }
+
+#[test]
+fn responsive_mcp_journal_only_toggles_a_desktop_pane() {
+    use wwrt::egui_kittest::kittest::Queryable;
+
+    let mut w = window();
+    w.apply(vec![Act::Host(HostAct::OpenMcp)]);
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(900., 800.))
+        .build_eframe(|_| w);
+    h.run_steps(5);
+
+    // The top picker replaces the split. The journal itself still fits full columns.
+    h.query_all_by_role(egui::accesskit::Role::ComboBox)
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .expect("MCP view picker")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("Journal").click();
+    h.run_steps(5);
+    assert!(h.query_by_label("Hide the details").is_none());
+    assert!(h.query_by_label("Show the details").is_none());
+
+    // At 1000 points the split returns, but the journal has room only for summaries.
+    h.set_size(egui::vec2(1000., 800.));
+    h.run_steps(5);
+    assert!(h.state().app.mcp().unwrap().panel.detail_open);
+    h.get_by_label("Hide the details").click();
+    h.run_steps(4);
+    assert!(!h.state().app.mcp().unwrap().panel.detail_open);
+    h.get_by_label("Show the details").click();
+    h.run_steps(4);
+    assert!(h.state().app.mcp().unwrap().panel.detail_open);
+}

@@ -420,7 +420,7 @@ pub fn draw(
                             .auto_shrink(false)
                             .show(ui, |ui| settings_view(ui, panel, acts, extra));
                     }
-                    1 => journal_view(ui, panel, search),
+                    1 => draw_journal(ui, panel, search, false),
                     _ => detail_view(ui, panel, places),
                 }
             });
@@ -880,6 +880,11 @@ fn trial_card(ui: &mut egui::Ui, panel: &mut McpPanel, acts: &mut Vec<McpAct>) {
 
 /// The journal of the server, the newest call first, as the search of the tab filters it.
 pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
+    draw_journal(ui, panel, search, true);
+}
+
+// A narrow journal can be beside a details pane. A wide journal can be on a separate page.
+fn draw_journal(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search, split: bool) {
     let compact = layout::enabled(ui) && ui.available_width() < style::at_least(ui, 850.);
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(18, 8))
@@ -891,7 +896,7 @@ pub fn journal_view(ui: &mut egui::Ui, panel: &mut McpPanel, search: &Search) {
                 } else {
                     tr("Show the details")
                 };
-                if !compact && ui.small_button(label).clicked() {
+                if split && ui.small_button(label).clicked() {
                     panel.detail_open = !panel.detail_open;
                 }
             });
